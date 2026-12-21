@@ -1,200 +1,47 @@
-#include "board.h"
-#include "defs.h"
-#include "input.h"
-#include "validation.h"
+#include "chess/cli.h"
+#include "chess/position.h"
+#include "chess/uci.h"
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
-static int getPromotionPiece(bool whiteToMove, char promotionChar) {
-    if (whiteToMove) {
-        switch (promotionChar) {
-            case 'r': return W_ROOK;
-            case 'b': return W_BISHOP;
-            case 'n': return W_KNIGHT;
-            case 'q':
-            default:
-                return W_QUEEN;
+int main(int argc, char *argv[]) {
+    if (argc >= 2) {
+        std::string arg = argv[1];
+        if (arg == "--uci") {
+            chess::runUCI(std::cin, std::cout);
+            return 0;
         }
-    }
-
-    switch (promotionChar) {
-        case 'r': return B_ROOK;
-        case 'b': return B_BISHOP;
-        case 'n': return B_KNIGHT;
-        case 'q':
-        default:
-            return B_QUEEN;
-    }
-}
-
-int main() {
-    initBoard();
-    bool whiteToMove = true;
-    CastlingRights castlingRights = {
-        false, false, false,
-        false, false, false
-    };
-    int epRank = -1;
-    int epFile = -1;
-
-    while (true) {
-        //system("cls"); //to clear the terminal screen.
-        printBoard();
-
-        std::cout << (whiteToMove ? "White" : "Black") << " to move: ";
-        std::string input;
-        std::cin >> input;
-
-        if (input == "quit" || input == "exit") {
-            break;
-        }
-
-        Move move;
-        if (!parseMove(input, move)) {
-            continue; //if input is invalid, skips the loop.
-        }
-
-        if (!isInBounds(move.srcRank, move.srcFile) || !isInBounds(move.dstRank, move.dstFile)) {
-            std::cout << "Move is out of bounds. Press Enter to continue." << std::endl;
-            std::cin.get(); std::cin.get(); //this will consume the Enter we press. that way user get a chance to read the error message.
-            continue;
-        }
-
-        //check whether user moving valid piece or not.
-        if (!isOwnPiece(board[move.srcRank][move.srcFile], whiteToMove)) {
-            std::cout << "That's not your piece! Press Enter to continue." << std::endl;
-            std::cin.get(); std::cin.get();
-            continue;
-        }
-        if (isOwnPiece(board[move.dstRank][move.dstFile], whiteToMove)) {
-            std::cout << "You can't capture your own piece! Press Enter to continue." << std::endl;
-            std::cin.get(); std::cin.get();
-            continue;
-        }
-
-        const int movingPiece = board[move.srcRank][move.srcFile];
-        const int capturedPiece = board[move.dstRank][move.dstFile];
-        if (!isValidPieceMove(move.srcRank, move.srcFile, move.dstRank, move.dstFile, whiteToMove, castlingRights, epRank, epFile)) {
-            std::cout << "Illegal move! Press Enter to continue." << std::endl;
-            std::cin.get(); std::cin.get();
-            continue;
-        }
-
-        if (doesMoveLeaveKingInCheck(move.srcRank, move.srcFile, move.dstRank, move.dstFile, whiteToMove, epRank, epFile)) {
-            std::cout << "Illegal move: your king would be in check! Press Enter to continue." << std::endl;
-            std::cin.get(); std::cin.get();
-            continue;
-        }
-
-        const bool isWhitePromotion = movingPiece == W_PAWN && move.dstRank == 7;
-        const bool isBlackPromotion = movingPiece == B_PAWN && move.dstRank == 0;
-        const bool isPromotionMove = isWhitePromotion || isBlackPromotion;
-        if (!isPromotionMove && move.promotion != '\0') {
-            std::cout << "Promotion suffix is only allowed when a pawn reaches the last rank. Press Enter to continue." << std::endl;
-            std::cin.get(); std::cin.get();
-            continue;
-        }
-
-        const bool isEnPassantMove =
-            (movingPiece == W_PAWN || movingPiece == B_PAWN) &&
-            std::abs(move.dstFile - move.srcFile) == 1 &&
-            move.dstRank == epRank && move.dstFile == epFile &&
-            board[move.dstRank][move.dstFile] == EMPTY;
-
-        // Track rook captures on original squares so castling rights are revoked.
-        if (capturedPiece == W_ROOK) {
-            if (move.dstRank == 0 && move.dstFile == 0) {
-                castlingRights.whiteRookA_Moved = true;
-            }
-            if (move.dstRank == 0 && move.dstFile == 7) {
-                castlingRights.whiteRookH_Moved = true;
-            }
-        }
-        if (capturedPiece == B_ROOK) {
-            if (move.dstRank == 7 && move.dstFile == 0) {
-                castlingRights.blackRookA_Moved = true;
-            }
-            if (move.dstRank == 7 && move.dstFile == 7) {
-                castlingRights.blackRookH_Moved = true;
-            }
-        }
-
-        const bool isCastlingMove =
-            (movingPiece == W_KING || movingPiece == B_KING) &&
-            move.srcRank == move.dstRank &&
-            std::abs(move.dstFile - move.srcFile) == 2;
-
-        if (isCastlingMove) {
-            board[move.dstRank][move.dstFile] = movingPiece;
-            board[move.srcRank][move.srcFile] = EMPTY;
-
-            // Move the rook as part of castling.
-            if (move.dstFile == 6) {
-                board[move.srcRank][5] = board[move.srcRank][7];
-                board[move.srcRank][7] = EMPTY;
+        if (arg == "--perft") {
+            int depth = (argc >= 3) ? std::atoi(argv[2]) : 4;
+            chess::Position pos;
+            if (argc >= 4) {
+                std::string err;
+                if (!pos.loadFEN(argv[3], &err)) {
+                    std::cerr << err << '\n';
+                    return 1;
+                }
             } else {
-                board[move.srcRank][3] = board[move.srcRank][0];
-                board[move.srcRank][0] = EMPTY;
+                pos.setStartPos();
             }
-        } else {
-            board[move.dstRank][move.dstFile] = movingPiece;
-            board[move.srcRank][move.srcFile] = EMPTY;
-
-            if (isEnPassantMove) {
-                board[move.srcRank][move.dstFile] = EMPTY;
-            }
+            std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+            uint64_t nodes = pos.perftDivide(depth, std::cout);
+            std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
+            int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+            uint64_t nps = (ms > 0) ? (nodes * 1000ULL / static_cast<uint64_t>(ms)) : nodes;
+            std::cout << "Time: " << ms << " ms (" << nps << " nps)\n";
+            return 0;
         }
-
-        if (isPromotionMove) {
-            const char promotionChar = (move.promotion == '\0') ? 'q' : move.promotion;
-            board[move.dstRank][move.dstFile] = getPromotionPiece(whiteToMove, promotionChar);
+        if (arg == "--help" || arg == "-h") {
+            std::cout << "Usage:\n"
+                      << "  chess                  Start interactive CLI mode\n"
+                      << "  chess --uci            Start UCI engine protocol mode\n"
+                      << "  chess --perft [d] [fen] Run perft divide and benchmark\n";
+            return 0;
         }
-
-        // En passant target only lasts for the immediate next move.
-        epRank = -1;
-        epFile = -1;
-        if ((movingPiece == W_PAWN || movingPiece == B_PAWN) && std::abs(move.dstRank - move.srcRank) == 2) {
-            epRank = (move.srcRank + move.dstRank) / 2;
-            epFile = move.srcFile;
-        }
-
-        // Update castling rights after king/rook moves.
-        if (movingPiece == W_KING) {
-            castlingRights.whiteKingMoved = true;
-        }
-        if (movingPiece == B_KING) {
-            castlingRights.blackKingMoved = true;
-        }
-        if (movingPiece == W_ROOK) {
-            if (move.srcRank == 0 && move.srcFile == 0) {
-                castlingRights.whiteRookA_Moved = true;
-            }
-            if (move.srcRank == 0 && move.srcFile == 7) {
-                castlingRights.whiteRookH_Moved = true;
-            }
-        }
-        if (movingPiece == B_ROOK) {
-            if (move.srcRank == 7 && move.srcFile == 0) {
-                castlingRights.blackRookA_Moved = true;
-            }
-            if (move.srcRank == 7 && move.srcFile == 7) {
-                castlingRights.blackRookH_Moved = true;
-            }
-        }
-
-        int oppKingRank = -1;
-        int oppKingFile = -1;
-        findKing(!whiteToMove, oppKingRank, oppKingFile);
-        if (oppKingRank != -1 && oppKingFile != -1) {
-            const bool oppInCheck = isSquareAttacked(oppKingRank, oppKingFile, whiteToMove);
-            if (oppInCheck) {
-                std::cout << "Check!" << std::endl;
-            }
-        }
-
-        whiteToMove = !whiteToMove;
     }
 
+    chess::runCLI(std::cin, std::cout);
     return 0;
 }

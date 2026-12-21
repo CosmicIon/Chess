@@ -1,122 +1,142 @@
-# ♟ Chess — CLI Chess Engine
+# ChessCPP
 
-A fully functional two-player chess game that runs entirely in the terminal, written from scratch in **C++20**.
+A bitboard-based **C++17** chess engine and terminal chess game built from scratch with zero external dependencies. Supports full FIDE rules, FEN/SAN notation, Zobrist hashing, tapered PeSTO evaluation, alpha-beta search with transposition table, UCI protocol mode, and an automated unit + Perft test suite.
 
 ## Features
 
-- Two-player hot-seat gameplay (shared keyboard)
-- ASCII board rendering with rank/file labels
-- Move input via UCI-style algebraic notation (`e2e4`, `g1f3`)
-- Full move validation for all piece types
-- Special moves: castling, en passant, pawn promotion
-- Check, checkmate, and stalemate detection
+- **Core Rules & Representation (`chess_core` library)**
+  - Dual **64-bit bitboard + 8×8 mailbox** board representation with zero global mutable state
+  - Full FIDE move legality: castling (both sides, attack checks, rook-capture revocation), en passant (including horizontal pins and 1-ply expiry), and pawn promotion (`q`, `r`, `b`, `n`)
+  - Complete endgame & draw detection: checkmate, stalemate, 50-move rule (checkmate takes precedence), insufficient material (including same- vs. opposite-colored bishops), and threefold repetition
+  - Reversible `makeMove()` / `unmakeMove()` with deterministic SplitMix64 **Zobrist hashing**
+  - **FEN** import/export with strict validation and **SAN** formatting (`O-O`, `Nbd2`, `Qh4#`)
+- **Search & Evaluation**
+  - Tapered **PeSTO** static evaluation (middlegame/endgame interpolation)
+  - **Negamax** with **alpha-beta pruning**, **iterative deepening**, and **quiescence search**
+  - **Transposition table** (configurable size in MB, EXACT/LOWER/UPPER bounds, mate-score ply adjustment)
+  - Move ordering: TT move, MVV-LVA captures/promotions, killer moves, and history heuristic
+- **Interfaces**
+  - **Interactive CLI** (`./chess`): human vs. human, human vs. AI (`ai`, `play white|black|both`), `undo`, `history` (SAN), `eval`, `fen` / `setfen`, `perft`, `draw`, `resign`, and line-based EOF-safe input
+  - **UCI Protocol** (`./chess --uci`): `uci`, `isready`, `setoption name Hash`, `ucinewgame`, `position startpos|fen ... moves ...`, `go depth|movetime|nodes|infinite`, `d`, `perft`, `quit`
+- **Verification & Tooling**
+  - Offline unit & Perft test suite (`chess_tests`) covering rules, FEN, Zobrist/bitboard consistency, SAN, search, and UCI
+  - Cross-platform **CMake** and **Makefile** builds, `.clang-format`, and **GitHub Actions CI** (Linux GCC Release + Debug ASan/UBSan, Windows MSVC Release)
 
-## Getting Started
+## Verified Perft Benchmarks
 
-### Prerequisites
+Exact legal move counts verified on Startpos (D1–D5), Kiwipete (D1–D3), Position 3 (D1–D4), Position 4 (D1–D3), and Position 5 (D1–D3).
 
-- **g++** with C++20 support (GCC 10+ recommended)
-- **make** (`mingw32-make` on Windows)
+Measured locally (`g++ 6.3.0 -std=c++17 -O2`, MinGW 32-bit, ray-based sliding attacks prior to Magic Bitboards):
 
-### Build & Run
+| Position | Depth | Nodes | Time | Throughput |
+|---|---:|---:|---:|---:|
+| Starting position | 4 | `197,281` | `13 ms` | `~15.2M nps` |
+| Starting position | 5 | `4,865,609` | `239 ms` | `~20.4M nps` |
+
+Reproduce anytime with:
 
 ```bash
-# Clone the repo
-git clone https://github.com/CosmicIon/Chess.git
-cd Chess
-
-# Build
-make            # Linux / macOS
-mingw32-make    # Windows (MinGW)
-
-# Run
-./chess         # Linux / macOS
-.\chess.exe     # Windows
+./chess --perft 5
 ```
 
-### Clean
+## Build & Run
+
+### Option 1: CMake (Recommended)
+
+Requires **CMake 3.16+** and a C++17 compiler (GCC, Clang, or MSVC).
 
 ```bash
-make clean          # Linux / macOS
-mingw32-make clean  # Windows
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+
+# Run interactive CLI
+./build/chess
+
+# Run UCI engine mode (for CuteChess, Arena, etc.)
+./build/chess --uci
 ```
 
-### Troubleshooting: `unrecognized command line option '-std=c++20'`
+Enable AddressSanitizer + UndefinedBehaviorSanitizer in Debug builds (Linux/macOS):
 
-This error means your `g++` is too old (typically GCC 6.x or earlier). You need **GCC 10+** for C++20 support.
-
-**Windows fix — Install a modern g++ via MSYS2:**
-
-1. Install MSYS2:
-   ```powershell
-   winget install --id MSYS2.MSYS2
-   ```
-2. Install the latest GCC toolchain:
-   ```powershell
-   C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make"
-   ```
-3. Add `C:\msys64\ucrt64\bin` to the **front** of your system PATH:
-   ```powershell
-   [System.Environment]::SetEnvironmentVariable("Path", "C:\msys64\ucrt64\bin;" + [System.Environment]::GetEnvironmentVariable("Path", "User"), "User")
-   ```
-4. **Restart your terminal / VS Code** so the new PATH takes effect.
-5. Verify:
-   ```powershell
-   g++ --version   # Should show GCC 10+ (e.g., 15.2.0)
-   ```
-
-> **Note:** If you still see the old version after updating PATH, ensure the old MinGW directory (e.g., `C:\MinGW\bin`) is either removed from your PATH or placed **after** `C:\msys64\ucrt64\bin`.
-
-**Linux fix:**
 ```bash
-sudo apt update && sudo apt install g++    # Ubuntu/Debian
-sudo dnf install gcc-c++                   # Fedora
-sudo pacman -S gcc                         # Arch Linux
+cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug -DCHESS_ENABLE_SANITIZERS=ON
+cmake --build build-asan --parallel
+ctest --test-dir build-asan --output-on-failure
 ```
 
-**macOS fix:**
+### Option 2: Cross-Platform Make
+
+Works with `make` (Linux/macOS) and `mingw32-make` (Windows MinGW):
+
 ```bash
-brew install gcc
+# Release build (-O2)
+make                # or: mingw32-make
+
+# Debug build (-O0 -g)
+make BUILD=debug
+
+# Run unit + Perft tests and benchmark
+make test
+make perft
+
+# Clean artifacts
+make clean
 ```
 
-## How to Play
+## CLI Usage
 
-1. The board is displayed after each move with White at the bottom.
-2. Enter moves in UCI format — source square + destination square:
-   - `e2e4` — move piece from e2 to e4
-   - `g1f3` — move knight from g1 to f3
-   - `e7e8q` — promote pawn to queen
-3. The game alternates turns between White and Black.
-4. Invalid or illegal moves are rejected with an error message.
+Enter moves in coordinate/UCI format (`e2e4`, `g1f3`, `e7e8q`; case-insensitive).
 
-### Piece Symbols
-
-| Piece  | White | Black |
-|--------|:-----:|:-----:|
-| King   |  `K`  |  `k`  |
-| Queen  |  `Q`  |  `q`  |
-| Rook   |  `R`  |  `r`  |
-| Bishop |  `B`  |  `b`  |
-| Knight |  `N`  |  `n`  |
-| Pawn   |  `P`  |  `p`  |
+| Command | Description |
+|---|---|
+| `e2e4` / `e7e8q` | Make a move (4-char promotion defaults to queen in CLI) |
+| `ai [depth]` | Ask the engine to play the current move |
+| `play <mode>` | `human`, `white`, `black`, or `both` |
+| `undo` | Undo the last half-move |
+| `history` | Print numbered Standard Algebraic Notation (SAN) move list |
+| `eval` | Print static PeSTO evaluation (side-to-move POV) |
+| `fen` / `setfen <fen>` | Inspect or load a FEN position |
+| `perft <depth>` | Run perft divide from the current position |
+| `draw` / `resign` / `new` | End or restart the current game |
+| `uci` | Switch into UCI protocol mode |
+| `help` / `quit` | Show commands or exit |
 
 ## Project Structure
 
-```
+```text
 Chess/
-├── src/            # Source files (.cpp)
-├── include/        # Header files (.h)
-├── build/          # Compiled object files (generated)
-├── Makefile        # Build configuration
-├── todo.md         # Development checklist
+├── include/chess/          # Public engine library headers
+│   ├── types.h             # Colors, pieces, squares, Move, MoveList, GameStatus
+│   ├── bitboard.h          # 64-bit bitboards, popcnt/lsb, attack table seam
+│   ├── zobrist.h           # Deterministic SplitMix64 Zobrist keys
+│   ├── position.h          # Encapsulated board state, FEN, SAN, movegen, perft
+│   ├── eval.h              # Tapered PeSTO evaluation interface
+│   ├── search.h            # Negamax, alpha-beta, quiescence, TT interface
+│   ├── uci.h               # UCI protocol loop
+│   └── cli.h               # Interactive terminal loop
+├── src/                    # Library and executable implementations
+├── tests/test_main.cpp     # Unit, consistency, Perft, search, and UCI tests
+├── .github/workflows/ci.yml
+├── .clang-format
+├── CMakeLists.txt
+├── Makefile
 └── README.md
 ```
 
+## Planned Upgrades
+
+- **Magic Bitboards** behind `bb::rookAttacks` / `bb::bishopAttacks` (drop-in API seam) and pinned-piece legal move generation
+- **Search strength:** PVS, null-move pruning, LMR, aspiration windows, check extensions, SEE, and full UCI time management (`wtime`/`btime`/`winc`/`binc`)
+- **Evaluation:** mobility, pawn structure, king safety, and Texel tuning
+- **Benchmarking:** CuteChess CLI SPRT self-play and Elo measurement against baseline engines
+- **Optional:** Emscripten WebAssembly browser demo hosted on GitHub Pages
+
 ## Tech Stack
 
-- **Language:** C++20
-- **Compiler:** g++ (GCC 15.2.0 / MSYS2 UCRT64)
-- **Build System:** GNU Make
+- **Language:** C++17 (strict `-Wall -Wextra -Wpedantic`, zero external dependencies)
+- **Build:** CMake 3.16+ and cross-platform GNU Make
+- **CI:** GitHub Actions (Linux GCC Release + ASan/UBSan, Windows MSVC Release)
 
 ## License
 
