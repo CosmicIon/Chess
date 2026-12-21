@@ -11,6 +11,7 @@ A bitboard-based **C++17** chess engine, terminal game, and local web GUI built 
 - [Building the Project](#building-the-project)
 - [Command-Line Flags](#command-line-flags)
 - [Local Web GUI](#local-web-gui)
+- [Deploying to GitHub Pages (WebAssembly)](#deploying-to-github-pages-webassembly)
 - [Interactive CLI Commands](#interactive-cli-commands)
 - [UCI Protocol Commands](#uci-protocol-commands)
 - [Running Tests & Perft Benchmarks](#running-tests--perft-benchmarks)
@@ -181,7 +182,24 @@ All requests are served from `127.0.0.1` only, serialized to the engine over std
 | `POST /api/undo` | `{ "count"?: 1 }` | Undo 1 or 2 half-moves and resynchronize full repetition/50-move history |
 | `POST /api/engine` | `{ "depth"?: 5, "movetime"?: 0, "apply"?: true }` | Run engine search (set `apply: false` for hint arrow only) |
 
-*(Note: Swap only `web/public/engine-client.js` for an Emscripten WASM Web Worker to host the exact same frontend statically on GitHub Pages.)*
+*(Note: Swap only `web/public/engine-client.js` for an Emscripten WASM Web Worker to host the exact same frontend statically on GitHub Pages — already wired up via `web/wasm/` and `.github/workflows/pages.yml`!)*
+
+## Deploying to GitHub Pages (WebAssembly)
+
+ChessCPP compiles `chess_core` + `src/wasm_api.cpp` to **WebAssembly** using Emscripten inside GitHub Actions and deploys a 100% static site (runs directly inside each visitor's browser via a Web Worker — free forever, zero backend server, no sleep/cold starts).
+
+### One-Time GitHub Setup
+1. Merge the `feat/wasm-pages` branch into `main` on GitHub.
+2. In your GitHub repo, open **Settings → Pages**.
+3. Under **Build and deployment → Source**, choose **GitHub Actions**.
+4. Push to `main` (or trigger **Actions → Deploy WebAssembly GUI to GitHub Pages → Run workflow**).
+5. Your live playable URL will appear at:
+   `https://<your-username>.github.io/Chess/` *(for this repo: `https://cosmicion.github.io/Chess/`)*.
+
+### How the WASM Build Works
+- `src/wasm_api.cpp` exposes 6 `extern "C"` JSON functions (`chess_init`, `chess_get_state`, `chess_new_game`, `chess_make_move`, `chess_undo`, `chess_search`).
+- `web/wasm/worker.js` runs the `.wasm` module inside a background **Web Worker** so deeper searches never freeze board dragging/animations.
+- `web/wasm/engine-client.js` implements the exact same 5-method API as `web/public/engine-client.js`, so `.github/workflows/pages.yml` assembles `dist/` cleanly without duplicating any UI code.
 
 ## Interactive CLI Commands
 
@@ -319,10 +337,13 @@ Chess/
 │   └── cli.h               # Interactive terminal loop
 ├── src/                    # Library and executable implementations
 ├── tests/test_main.cpp     # Unit, consistency, Perft, search, and UCI tests
-├── web/                    # Zero-dependency local Web GUI (Node UCI bridge)
+├── web/                    # Zero-dependency Web GUI (local bridge + WASM adapter)
 │   ├── server.mjs          # Localhost HTTP ↔ chess --uci bridge server
-│   └── public/             # Board UI, inline SVG pieces, themes, engine adapter
-├── .github/workflows/ci.yml
+│   ├── public/             # Board UI, inline SVG pieces, themes, HTTP adapter
+│   └── wasm/               # Web Worker & Emscripten WASM adapter for GitHub Pages
+├── .github/workflows/
+│   ├── ci.yml              # Build & test matrix (Linux GCC/ASan + Windows MSVC)
+│   └── pages.yml           # Emscripten WASM build & GitHub Pages deploy
 ├── .clang-format
 ├── CMakeLists.txt
 ├── Makefile
