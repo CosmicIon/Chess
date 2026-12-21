@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  linux-gcc:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Release
+            build_type: Release
+            sanitizers: "OFF"
+          - name: Debug-Sanitizers
+            build_type: Debug
+            sanitizers: "ON"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DCHESS_ENABLE_SANITIZERS=${{ matrix.sanitizers }}
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Run unit & perft tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Perft depth 4 check
+        if: matrix.build_type == 'Release'
+        run: ./build/chess --perft 4
+
+  windows-msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Run unit & perft tests
+        run: ctest --test-dir build -C Release --output-on-failure

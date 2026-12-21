@@ -5,7 +5,7 @@ todo.md
 build/
 *.o
 *.exe
-chess
+/chess
 
 # vscode
 .vscode
