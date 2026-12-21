@@ -349,6 +349,8 @@ void testUCIProtocol() {
         "isready\n"
         "setoption name Hash value 4\n"
         "position startpos moves e2e4 e7e5\n"
+        "state\n"
+        "move g1f3\n"
         "go depth 2\n"
         "quit\n");
     std::ostringstream output;
@@ -357,6 +359,9 @@ void testUCIProtocol() {
 
     CHECK(outStr.find("uciok") != std::string::npos);
     CHECK(outStr.find("readyok") != std::string::npos);
+    CHECK(outStr.find("\"side\":\"w\"") != std::string::npos);
+    CHECK(outStr.find("\"legalMoves\":[") != std::string::npos);
+    CHECK(outStr.find("\"ok\":true,\"uci\":\"g1f3\",\"san\":\"Nf3\"") != std::string::npos);
     CHECK(outStr.find("info depth 1") != std::string::npos);
     CHECK(outStr.find("bestmove ") != std::string::npos);
 }

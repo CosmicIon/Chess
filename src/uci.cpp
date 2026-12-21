@@ -1,4 +1,5 @@
 #include "chess/uci.h"
+#include "chess/eval.h"
 #include "chess/position.h"
 #include "chess/search.h"
 #include <iomanip>
@@ -10,6 +11,100 @@
 namespace chess {
 
 namespace {
+
+std::string jsonEscape(const std::string &s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        char c = s[i];
+        if (c == '"' || c == '\\') {
+            out.push_back('\\');
+            out.push_back(c);
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else if (c == '\t') {
+            out += "\\t";
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+const char *statusToString(GameStatus st) {
+    switch (st) {
+        case GameStatus::Ongoing: return "ongoing";
+        case GameStatus::Check: return "check";
+        case GameStatus::Checkmate: return "checkmate";
+        case GameStatus::Stalemate: return "stalemate";
+        case GameStatus::DrawFiftyMove: return "draw_fifty_move";
+        case GameStatus::DrawInsufficientMaterial: return "draw_insufficient_material";
+        case GameStatus::DrawThreefoldRepetition: return "draw_threefold_repetition";
+        default: return "ongoing";
+    }
+}
+
+void writeStateJSON(Position &pos, std::ostream &out) {
+    GameStatus st = pos.gameStatus();
+    bool checked = pos.inCheck(pos.sideToMove());
+    int sideEval = eval::evaluate(pos);
+    int whiteEval = (pos.sideToMove() == WHITE) ? sideEval : -sideEval;
+
+    MoveList legal;
+    pos.generateLegalMoves(legal);
+
+    out << "{\"fen\":\"" << jsonEscape(pos.toFEN())
+        << "\",\"side\":\"" << (pos.sideToMove() == WHITE ? "w" : "b")
+        << "\",\"status\":\"" << statusToString(st)
+        << "\",\"inCheck\":" << (checked ? "true" : "false")
+        << ",\"checkSquare\":";
+    if (checked) {
+        out << "\"" << squareToString(pos.kingSquare(pos.sideToMove())) << "\"";
+    } else {
+        out << "null";
+    }
+    out << ",\"eval\":" << whiteEval
+        << ",\"halfmove\":" << pos.halfmoveClock()
+        << ",\"fullmove\":" << pos.fullmoveNumber()
+        << ",\"legalMoves\":[";
+    for (int i = 0; i < legal.count; ++i) {
+        if (i > 0) {
+            out << ',';
+        }
+        out << "\"" << legal.moves[i].toUCI() << "\"";
+    }
+    out << "]}\n";
+    out.flush();
+}
+
+void handleMoveCommand(Position &pos, std::istringstream &iss, std::ostream &out) {
+    std::string uci;
+    if (!(iss >> uci)) {
+        out << "{\"ok\":false,\"error\":\"Missing move argument.\"}\n";
+        out.flush();
+        return;
+    }
+
+    Move m;
+    std::string err;
+    if (!pos.parseUCIMove(uci, m, false, &err)) {
+        out << "{\"ok\":false,\"error\":\"" << jsonEscape(err) << "\"}\n";
+        out.flush();
+        return;
+    }
+
+    std::string san = pos.toSAN(m);
+    pos.makeMove(m);
+    out << "{\"ok\":true,\"uci\":\"" << m.toUCI()
+        << "\",\"san\":\"" << jsonEscape(san)
+        << "\",\"capture\":" << (m.isCapture() ? "true" : "false")
+        << ",\"castle\":" << (m.isCastle() ? "true" : "false")
+        << ",\"promotion\":" << (m.isPromotion() ? "true" : "false")
+        << "}\n";
+    out.flush();
+}
 
 void handlePosition(Position &pos, std::istringstream &iss) {
     std::string token;
@@ -141,6 +236,28 @@ void runUCI(std::istream &in, std::ostream &out) {
             handlePosition(pos, iss);
         } else if (cmd == "go") {
             handleGo(pos, searcher, iss, out);
+        } else if (cmd == "state") {
+            writeStateJSON(pos, out);
+        } else if (cmd == "move") {
+            handleMoveCommand(pos, iss, out);
+        } else if (cmd == "setfen") {
+            std::string fen;
+            std::getline(iss, fen);
+            size_t first = fen.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos) {
+                out << "{\"ok\":false,\"error\":\"FEN string cannot be empty.\"}\n";
+            } else {
+                size_t last = fen.find_last_not_of(" \t\r\n");
+                std::string trimmed = fen.substr(first, last - first + 1);
+                std::string err;
+                if (pos.loadFEN(trimmed, &err)) {
+                    searcher.clear();
+                    out << "{\"ok\":true}\n";
+                } else {
+                    out << "{\"ok\":false,\"error\":\"" << jsonEscape(err) << "\"}\n";
+                }
+            }
+            out.flush();
         } else if (cmd == "perft") {
             int depth = 1;
             if (iss >> depth) {

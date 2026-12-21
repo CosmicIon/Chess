@@ -16,8 +16,9 @@ A bitboard-based **C++17** chess engine and terminal chess game built from scrat
   - **Transposition table** (configurable size in MB, EXACT/LOWER/UPPER bounds, mate-score ply adjustment)
   - Move ordering: TT move, MVV-LVA captures/promotions, killer moves, and history heuristic
 - **Interfaces**
+  - **Interactive Web GUI** (`node web/server.mjs`): zero-dependency local HTTP ↔ UCI bridge with inline SVG pieces, drag-and-drop & click-to-move, legal-move dots, promotion picker, live eval bar, hint arrow, engine stats/PV, SAN history, themes, sound effects, and FEN loader
   - **Interactive CLI** (`./chess`): human vs. human, human vs. AI (`ai`, `play white|black|both`), `undo`, `history` (SAN), `eval`, `fen` / `setfen`, `perft`, `draw`, `resign`, and line-based EOF-safe input
-  - **UCI Protocol** (`./chess --uci`): `uci`, `isready`, `setoption name Hash`, `ucinewgame`, `position startpos|fen ... moves ...`, `go depth|movetime|nodes|infinite`, `d`, `perft`, `quit`
+  - **UCI Protocol** (`./chess --uci`): `uci`, `isready`, `setoption name Hash`, `ucinewgame`, `position startpos|fen ... moves ...`, `go depth|movetime|nodes|infinite`, `d`, `perft`, `quit` (plus JSON bridge helpers `state`, `move`, `setfen`)
 - **Verification & Tooling**
   - Offline unit & Perft test suite (`chess_tests`) covering rules, FEN, Zobrist/bitboard consistency, SAN, search, and UCI
   - Cross-platform **CMake** and **Makefile** builds, `.clang-format`, and **GitHub Actions CI** (Linux GCC Release + Debug ASan/UBSan, Windows MSVC Release)
@@ -56,6 +57,19 @@ ctest --test-dir build --output-on-failure
 # Run UCI engine mode (for CuteChess, Arena, etc.)
 ./build/chess --uci
 ```
+
+### Option 3: Local Web GUI
+
+Requires **Node.js 18+** (zero `npm install` needed) and the built `chess.exe` / `chess` binary in the repo root:
+
+```bash
+node web/server.mjs
+```
+
+Then open **http://127.0.0.1:3000** in your browser. Press `Ctrl+C` in the terminal to stop the server.
+
+- Keyboard shortcuts: `U` undo, `F` flip board, `N` new game.
+- Swap `web/public/engine-client.js` for an Emscripten WASM worker to deploy the same frontend statically on GitHub Pages.
 
 Enable AddressSanitizer + UndefinedBehaviorSanitizer in Debug builds (Linux/macOS):
 
@@ -117,6 +131,9 @@ Chess/
 │   └── cli.h               # Interactive terminal loop
 ├── src/                    # Library and executable implementations
 ├── tests/test_main.cpp     # Unit, consistency, Perft, search, and UCI tests
+├── web/                    # Zero-dependency local Web GUI (Node UCI bridge)
+│   ├── server.mjs          # Localhost HTTP ↔ chess --uci bridge server
+│   └── public/             # Board UI, inline SVG pieces, themes, engine adapter
 ├── .github/workflows/ci.yml
 ├── .clang-format
 ├── CMakeLists.txt
