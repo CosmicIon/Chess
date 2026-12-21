@@ -14,7 +14,7 @@ INC_DIR   := include
 TEST_DIR  := tests
 BUILD_DIR := build
 
-CORE_SRCS := $(filter-out $(SRC_DIR)/main.cpp, $(wildcard $(SRC_DIR)/*.cpp))
+CORE_SRCS := $(filter-out $(SRC_DIR)/main.cpp $(SRC_DIR)/wasm_api.cpp, $(wildcard $(SRC_DIR)/*.cpp))
 CORE_OBJS := $(patsubst $(SRC_DIR)/%.cpp, $(BUILD_DIR)/%.o, $(CORE_SRCS))
 MAIN_OBJ  := $(BUILD_DIR)/main.o
 TEST_OBJ  := $(BUILD_DIR)/test_main.o

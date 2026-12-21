@@ -3,6 +3,7 @@ todo.md
 
 # Build artifacts
 build/
+dist/
 *.o
 *.exe
 /chess
