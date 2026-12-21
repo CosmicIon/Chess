@@ -2,6 +2,8 @@
 
 A bitboard-based **C++17** chess engine, terminal game, and local web GUI built from scratch with zero external dependencies. Supports full FIDE rules, FEN/SAN notation, Zobrist hashing, tapered PeSTO evaluation, alpha-beta search with transposition table, UCI protocol mode, and an automated unit + Perft test suite.
 
+> **New to chess engines?** Read [ARCHITECTURE.md](ARCHITECTURE.md) for a plain-language, diagram-driven walkthrough of how bitboards, Zobrist hashing, PeSTO evaluation, alpha-beta search, UCI, and the Web GUI work together.
+
 ## Table of Contents
 
 - [Features](#features)
@@ -324,6 +326,7 @@ Chess/
 ├── .clang-format
 ├── CMakeLists.txt
 ├── Makefile
+├── ARCHITECTURE.md         # Beginner-friendly deep dive with Mermaid diagrams
 └── README.md
 ```
 
